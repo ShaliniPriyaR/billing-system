@@ -1,0 +1,8 @@
+<h2 style="text-align: center; margin-bottom: 30px;">Billing Page</h2>
+
+<turbo-frame id="purchase_invoice_form">
+  <%= render "form",
+        purchase_invoice: @purchase_invoice,
+        products: @products,
+        product_count: @product_count %>
+</turbo-frame>

@@ -1,0 +1,293 @@
+<%= form_with(model: purchase_invoice, url: purchase_invoices_path, method: :post, data: {turbo: "true"}) do |f| %>
+
+  <% if purchase_invoice.errors.any? %>
+    <div style="color: red; margin-bottom: 20px;">
+      <% purchase_invoice.errors.full_messages.each do |msg| %>
+        <p><%= msg %></p>
+      <% end %>
+    </div>
+  <% end %>
+
+  <!-- CUSTOMER EMAIL -->
+  <div style="margin-bottom: 30px;">
+    <label>Customer Email</label><br>
+    <%= f.email_field :email, id: "email", placeholder: "Email ID",
+          style: "width: 250px; padding: 6px;" %>
+  </div>
+
+  <!-- BILL SECTION HEADER -->
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+    <h4>Bill section</h4>
+
+    <button type="button" id="add-item"
+        data-max="<%= @product_count %>"
+        style="padding: 6px 15px; background-color: grey; color: white; border: none;">
+      Add New
+    </button>
+  </div>
+
+  <!-- BILL ITEM ROWS -->
+  <div id="item-section">
+
+    <% 1.times do %>
+      <div class="item-row"
+           style="display: flex; gap: 10px; margin-bottom: 15px;">
+
+        <!-- PRODUCT SELECT -->
+        <select name="purchase_invoice[items][][product_id]"
+                class="product-select"
+                style="width: 180px; padding: 6px;">
+          <option value="">Product ID</option>
+          <% @products.each do |product| %>
+            <option value="<%= product.product_code %>"
+                data-stock="<%= product.stock_available %>"
+                <%= 'disabled' if product.stock_available.to_i <= 0 %>>
+              <%= product.product_code %>
+            </option>
+          <% end %>
+        </select>
+
+        <!-- QUANTITY NUMBER FIELD -->
+        <input type="number"
+               name="purchase_invoice[items][][quantity]"
+               class="quantity-input"
+               placeholder="Quantity"
+               min="1"
+               style="width: 180px; padding: 6px;">
+      </div>
+    <% end %>
+
+  </div>
+
+  <!-- SEPARATOR -->
+  <hr style="margin: 40px 0;">
+
+  <!-- DENOMINATIONS SECTION -->
+  <h4>Denominations</h4>
+
+  <div style="margin-left: 20px;">
+    <% [500, 50, 20, 10, 5, 2, 1].each do |value| %>
+      <div style="margin-bottom: 10px;">
+        <span style="display: inline-block; width: 40px;"><%= value %></span>
+
+        <input type="number" class="denomination-input"
+               name="purchase_invoice[received_denomination][<%= value %>]"
+               placeholder="Count"
+               min="0"
+               style="width: 150px; padding: 6px;">
+      </div>
+    <% end %>
+  </div>
+
+  <!-- CASH PAID FIELD -->
+  <div style="margin-top: 30px;">
+    <label>Cash paid by customer</label><br>
+    <%= f.number_field :amount_paid, id: "amount_paid", placeholder: "Amount",
+          min: 0, step: 0.01,
+          style: "width: 250px; padding: 6px;" %>
+  </div>
+
+  <!-- ACTION BUTTONS -->
+  <div style="display: flex; justify-content: space-between; margin-top: 40px;">
+    <%= link_to "Cancel", purchase_invoices_path, data: { turbo: false },
+          style: "padding: 8px 20px; background-color: #ccc; text-decoration: none; color: black;" %>
+
+    <%= f.submit "Generate Bill",
+          style: "padding: 8px 20px; background-color: #4CAF50; color: white; border: none;" %>
+  </div>
+
+<% end %>
+
+<!-- JS: Add rows, prevent duplicate products, limit quantity to stock -->
+<script type="module">
+document.addEventListener("turbo:load", () => {
+  const form = document.querySelector("form");
+  const addBtn = document.getElementById("add-item");
+  const itemSection = document.getElementById("item-section");
+
+  if (!form) return;
+
+  const emailField = document.getElementById("email");
+  const cashPaidField = document.getElementById("amount_paid");
+  const maxRows = addBtn ? parseInt(addBtn.dataset.max || "0") : 0;
+
+  function showError(message) {
+    alert(message);
+  }
+
+  function toggleAddButton() {
+    if (!addBtn) return;
+    const currentRows = document.querySelectorAll(".item-row").length;
+    if (currentRows >= maxRows) {
+      addBtn.disabled = true;
+      addBtn.style.opacity = "0.5";
+      addBtn.style.cursor = "not-allowed";
+    } else {
+      addBtn.disabled = false;
+      addBtn.style.opacity = "1";
+      addBtn.style.cursor = "pointer";
+    }
+  }
+
+  function refreshProductOptions() {
+    const selects = Array.from(document.querySelectorAll(".product-select"));
+    const selectedValues = selects
+      .map(s => s.value)
+      .filter(v => v !== "");
+
+    selects.forEach(select => {
+      Array.from(select.options).forEach(option => {
+        if (option.value === "") return;
+
+        const stock = parseInt(option.dataset.stock || "0");
+
+        if (stock <= 0) {
+          option.disabled = true;
+          return;
+        }
+
+        if (select.value === option.value) {
+          option.disabled = false;
+        } else {
+          option.disabled = selectedValues.includes(option.value);
+        }
+      });
+    });
+
+    toggleAddButton();
+  }
+
+  document.addEventListener("change", (e) => {
+    if (!e.target.classList.contains("product-select")) return;
+
+    const select = e.target;
+    const selectedOption = select.selectedOptions[0];
+    const stock = parseInt(selectedOption?.dataset.stock || "0");
+    const row = select.closest(".item-row");
+    const qtyInput = row.querySelector(".quantity-input");
+
+    if (stock > 0) {
+      qtyInput.disabled = false;
+      qtyInput.max = stock;
+      qtyInput.placeholder = `Quantity (max ${stock})`;
+    } else {
+      qtyInput.disabled = true;
+      qtyInput.value = "";
+      qtyInput.placeholder = "Out of stock";
+    }
+
+    refreshProductOptions();
+  });
+
+  if (addBtn && itemSection) {
+    if (addBtn.dataset.bound !== "true") {
+      addBtn.dataset.bound = "true";
+
+      addBtn.addEventListener("click", () => {
+        const currentRows = document.querySelectorAll(".item-row").length;
+
+        if (currentRows >= maxRows) {
+          alert("All products are already added. Cannot add more rows.");
+          return;
+        }
+
+        const templateRow = document.querySelector(".item-row");
+        if (!templateRow) return;
+
+        const newRow = templateRow.cloneNode(true);
+
+        // Reset cloned fields
+        const newSelect = newRow.querySelector(".product-select");
+        const newQty = newRow.querySelector(".quantity-input");
+
+        newSelect.value = "";
+        newQty.value = "";
+        newQty.disabled = false;
+        newQty.removeAttribute("max");
+        newQty.placeholder = "Quantity";
+
+        itemSection.appendChild(newRow);
+
+        refreshProductOptions();
+      });
+    }
+  }
+
+  refreshProductOptions();
+
+  form.addEventListener("submit", function (e) {
+
+    if (!emailField.value.trim()) {
+      e.preventDefault();
+      return showError("Customer Email is required.");
+    }
+
+    if (!cashPaidField.value || parseFloat(cashPaidField.value) <= 0) {
+      e.preventDefault();
+      return showError("Cash paid by customer is required and must be greater than 0.");
+    }
+
+    const productSelects = document.querySelectorAll(".product-select");
+    const quantityInputs = document.querySelectorAll(".quantity-input");
+
+    let hasProduct = false;
+
+    productSelects.forEach(select => {
+      if (select.value !== "") hasProduct = true;
+    });
+
+    if (!hasProduct) {
+      e.preventDefault();
+      return showError("At least one product must be selected.");
+    }
+
+    for (let i = 0; i < productSelects.length; i++) {
+      const product = productSelects[i];
+      const qty = quantityInputs[i];
+
+      if (product.value !== "" && (!qty.value || parseInt(qty.value) <= 0)) {
+        e.preventDefault();
+        return showError(`Quantity required for the selected product in row ${i + 1}.`);
+      }
+
+      if (qty.value && product.value) {
+        const stock = parseInt(product.selectedOptions[0].dataset.stock || "0");
+        if (parseInt(qty.value) > stock) {
+          e.preventDefault();
+          return showError(
+            `Quantity exceeds stock available for product ${product.selectedOptions[0].innerText}.`
+          );
+        }
+      }
+    }
+
+    const denominationInputs = document.querySelectorAll(".denomination-input");
+    let denominationsEntered = false;
+    let denominationSum = 0;
+
+    denominationInputs.forEach(input => {
+      const count = parseInt(input.value || "0");
+      const value = parseInt(input.getAttribute("name").match(/\[(\d+)\]/)[1]);
+
+      if (count > 0) {
+        denominationsEntered = true;
+        denominationSum += value * count;
+      }
+    });
+
+    if (!denominationsEntered) {
+      e.preventDefault();
+      return showError("At least one denomination count must be entered.");
+    }
+
+    const cashPaid = parseFloat(cashPaidField.value || "0");
+
+    if (denominationSum !== cashPaid) {
+      e.preventDefault();
+      return showError(
+        `Denomination total (${denominationSum}) does not match cash paid (${cashPaid}).`
+      );
+    }
+  });
+});
+</script>
